@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="pt-BR" data-theme="dark" class="">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SEMOVI — Prefeitura de Altamira · Painel de obras</title>
+<link rel="stylesheet" href="vendor/leaflet.css"><link rel="stylesheet" href="style.css?v=6">
+</head>
+<body class="public">
+<aside id="side">
+  <div class="logos"><img src="assets/semovi.jpg" alt="SEMOVI — Secretaria Municipal de Obras, Viação e Infraestrutura"></div>
+  <div class="lbl">Frentes de serviço</div><nav id="fronts"></nav>
+  <button class="btn primary adm" id="newFront">＋ Nova frente</button>
+  <div class="grow"></div>
+  <button class="btn ghost adm" id="driveBtn">☁ Fotos (Drive)</button>
+  <button class="btn ghost adm" id="backupBtn">⇅ Backup</button>
+  <button class="btn ghost adm" id="themeBtn">◐ Tema claro/escuro</button>
+  <button class="btn ghost" id="gear" title="Administração" aria-label="Administração">⚙</button>
+</aside>
+<main>
+  <header id="top"></header>
+  <div id="filters"></div>
+  <div id="tabs"></div>
+  <section id="grid"></section>
+</main>
+<div id="drawer"></div>
+<div id="modal"></div>
+<div id="toast"></div>
+<script src="config.js?v=6"></script>
+<script src="vendor/echarts.min.js"></script><script src="vendor/papaparse.min.js"></script><script src="vendor/leaflet.js"></script>
+<script src="js/core.js?v=6"></script><script src="js/drive.js?v=6"></script><script src="js/widgets.js?v=6"></script><script src="js/app.js?v=6"></script>
+</body></html>
