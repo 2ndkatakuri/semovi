@@ -92,16 +92,20 @@ function widgetModal(w){
   const f=S.f,isNew=!w;w=w||{id:uid(),type:'bar',title:'',w:6,measures:[]};
   const opt=(o,s)=>Object.entries(o).map(([k,v])=>`<option value="${esc(k)}" ${String(k)===String(s)?'selected':''}>${esc(v)}</option>`).join('');
   const dims=Object.fromEntries(colsOf(f,'category','multi','text').map(c=>[c.name,c.name]));
+  const nums=colsOf(f,'number'),uni=Object.fromEntries(f.cols.filter(c=>!['ignore','photo','file'].includes(c.type)).map(c=>[c.name,c.name]));
+  const pref=w.measures?.[0]||Object.keys(uni).find(n=>/^rua|travess|ramal|logradouro/i.test(n));
   modal(`<h2>${isNew?'Novo':'Editar'} painel</h2><div class="row"><label>Tipo<select id="wt">${opt(WTYPES,w.type)}</select></label><label>Título<input id="wn" value="${esc(w.title)}"></label><label>Largura<select id="ww">${opt({3:'1/4',4:'1/3',6:'Metade',8:'2/3',12:'Inteira'},w.w)}</select></label></div>
-  <div class="row"><label>Agrupar por<select id="wd">${opt(dims,w.dim)}</select></label><label>Cálculo<select id="wa">${opt(AGGS,w.agg||'sum')}</select></label><label>Período<select id="wg">${opt({day:'Dia',week:'Semana',month:'Mês',quarter:'Trimestre',year:'Ano'},w.gran||'month')}</select></label></div>
-  <div class="row"><label>Estilo temporal<select id="ws">${opt({bar:'Colunas',line:'Linhas',area:'Área'},w.style||'bar')}</select></label><label>Máx. de itens (barras)<input type="number" id="wl" min="1" value="${+w.limit||12}"></label><span><input type="checkbox" id="wk" ${w.stack?'checked':''}> Empilhar <input type="checkbox" id="wc" ${w.cumul?'checked':''}> Acumulado</span></div>
-  <p class="sub">Colunas medidas (nenhuma marcada = contagem de registros). No card, para "valores distintos" marque a coluna desejada.</p>
-  <div class="row">${f.cols.filter(c=>c.type!=='ignore'&&c.type!=='photo').map(c=>`<span data-t="${c.type}"><input type="checkbox" class="wm" value="${esc(c.name)}" ${w.measures?.includes(c.name)?'checked':''}> ${esc(c.name)}</span>`).join('')}</div>
+  <div class="row"><label data-for="bar donut table matrix">Agrupar por<select id="wd">${opt(dims,w.dim)}</select></label><label data-for="kpi time bar donut table matrix">Cálculo<select id="wa">${opt(AGGS,w.agg||'sum')}</select></label><label id="ubox">Contar sem repetições a coluna<select id="wu">${opt(uni,pref)}</select></label><label data-for="time matrix">Período<select id="wg">${opt({day:'Dia',week:'Semana',month:'Mês',quarter:'Trimestre',year:'Ano'},w.gran||'month')}</select></label></div>
+  <div class="row"><label data-for="time">Estilo temporal<select id="ws">${opt({bar:'Colunas',line:'Linhas',area:'Área'},w.style||'bar')}</select></label><label data-for="bar">Máx. de itens<input type="number" id="wl" min="1" value="${+w.limit||12}"></label><span data-for="bar"><input type="checkbox" id="wk" ${w.stack?'checked':''}> Empilhar</span><span data-for="time"><input type="checkbox" id="wc" ${w.cumul?'checked':''}> Acumulado</span></div>
+  <div id="mbox"><p class="sub">Colunas medidas (nenhuma marcada = contagem de registros).</p>
+  <div class="row">${nums.map(c=>`<span><input type="checkbox" class="wm" value="${esc(c.name)}" ${w.measures?.includes(c.name)?'checked':''}> ${esc(c.name)}</span>`).join('')}</div></div>
   <div class="row"><button class="btn primary" id="wsave">Salvar painel</button></div>`);
-  const vis=()=>{const card=$('#wt').value==='kpi'&&$('#wa').value==='distinct';$$('[data-t]').forEach(s=>s.style.display=s.dataset.t==='number'||card?'':'none')};$('#wt').onchange=$('#wa').onchange=vis;vis();
+  const uses=t=>['kpi','time','bar','donut','table','matrix'].includes(t);
+  const vis=()=>{const t=$('#wt').value,d=uses(t)&&$('#wa').value==='distinct';$$('#modal [data-for]').forEach(e=>e.style.display=e.dataset.for.split(' ').includes(t)?'':'none');
+    $('#ubox').style.display=d?'':'none';$('#mbox').style.display=uses(t)&&!d?'':'none'};$('#wt').onchange=$('#wa').onchange=vis;vis();
   $('#wsave').onclick=()=>{const t=$('#wt').value,a=$('#wa').value;
-    Object.assign(w,{type:t,title:$('#wn').value||WTYPES[t],w:+$('#ww').value,dim:$('#wd').value,agg:a,gran:$('#wg').value,style:$('#ws').value,limit:+$('#wl').value,stack:$('#wk').checked,cumul:$('#wc').checked,
-      measures:$$('.wm:checked').filter(i=>i.parentElement.style.display!=='none').map(i=>i.value)});
+    Object.assign(w,{type:t,title:$('#wn').value||(a==='distinct'&&uses(t)?$('#wu').value+' (sem repetir)':WTYPES[t]),w:+$('#ww').value,dim:$('#wd').value,agg:a,gran:$('#wg').value,style:$('#ws').value,limit:+$('#wl').value,stack:$('#wk').checked,cumul:$('#wc').checked,
+      measures:a==='distinct'?[$('#wu').value]:$$('.wm:checked').map(i=>i.value)});
     if(isNew)f.pages[S.page].widgets.push(w);save();closeModal();renderGrid()};
 }
 

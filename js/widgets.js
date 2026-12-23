@@ -12,7 +12,7 @@ const unit=n=>colOf(S.f,n)?.unit||'';
 const validM=w=>(w.measures||[]).filter(n=>colOf(S.f,n));
 const series=w=>validM(w).length?validM(w):['__count'];
 const val=(rows,m,agg)=>m==='__count'?rows.length:aggregate(rows,agg||'sum',m);
-const label=m=>m==='__count'?'Registros':m;
+const label=(m,agg)=>m==='__count'?'Registros':agg==='distinct'?m+' (sem repetir)':m;
 function byPeriod(rows,g){const m=new Map();for(const r of rows){const d=toDate(r[S.f.dateCol]);if(!d)continue;const[k,l]=period(d,g);if(!m.has(k))m.set(k,{l,rows:[]});m.get(k).rows.push(r)}return[...m.entries()].sort((a,b)=>a[0].localeCompare(b[0])).map(e=>e[1])}
 
 const R={
@@ -33,8 +33,8 @@ const R={
   chart($('.chart',el),{legend:legend(),tooltip:{trigger:'axis',...tip},grid:{left:8,right:8,top:36,bottom:p.length>18?44:8,containLabel:true},
    dataZoom:p.length>18?[{type:'slider',height:18,bottom:8},{type:'inside'}]:[],
    xAxis:{type:'category',data:p.map(x=>x.l)},yAxis:{type:'value'},
-   series:series(w).map(m=>{let acc=0;return{name:label(m),type:w.style==='bar'?'bar':'line',smooth:true,areaStyle:w.style==='area'?{opacity:.25}:undefined,itemStyle:{borderRadius:w.style==='bar'?[4,4,0,0]:0},
-     data:p.map(x=>{const v=val(x.rows,m,w.agg);return +(w.cumul?acc+=v:v).toFixed(2)})}})});
+   series:series(w).map(m=>{let acc=0;return{name:label(m,w.agg),type:w.style==='bar'?'bar':'line',smooth:true,areaStyle:w.style==='area'?{opacity:.25}:undefined,itemStyle:{borderRadius:w.style==='bar'?[4,4,0,0]:0},
+     data:p.map((x,i)=>{if(w.cumul&&w.agg==='distinct')return val(p.slice(0,i+1).flatMap(y=>y.rows),m,w.agg);const v=val(x.rows,m,w.agg);return +(w.cumul?acc+=v:v).toFixed(2)})}})});
  },
  bar(el,w,rows){
   const c=colOf(S.f,w.dim);if(!c)return el.textContent='Escolha a coluna de agrupamento.';
@@ -42,7 +42,7 @@ const R={
   el.innerHTML=`<div class="chart" style="height:${Math.max(310,g.length*(w.stack?27:19*ms.length+10)+50)}px"></div>`;
   chart($('.chart',el),{legend:legend(),tooltip:{trigger:'axis',axisPointer:{type:'shadow'},...tip},grid:{left:8,right:24,top:34,bottom:4,containLabel:true},
    xAxis:{type:'value'},yAxis:{type:'category',data:g.map(x=>x.k),axisLabel:{formatter:short}},
-   series:ms.map((m,i)=>({name:label(m),type:'bar',stack:w.stack?'s':undefined,data:g.map(x=>x.v[i]),itemStyle:{borderRadius:w.stack?0:[0,4,4,0]}}))}).on('click',e=>crossFilter(w.dim,e.name));
+   series:ms.map((m,i)=>({name:label(m,w.agg),type:'bar',stack:w.stack?'s':undefined,data:g.map(x=>x.v[i]),itemStyle:{borderRadius:w.stack?0:[0,4,4,0]}}))}).on('click',e=>crossFilter(w.dim,e.name));
  },
  donut(el,w,rows){
   const c=colOf(S.f,w.dim);if(!c)return el.textContent='Escolha a coluna de agrupamento.';
@@ -56,7 +56,7 @@ const R={
   const c=colOf(S.f,w.dim);if(!c)return el.textContent='Escolha a coluna de agrupamento.';
   const ms=validM(w),data=[...groupBy(rows,w.dim,c.type==='multi')].map(([k,r])=>[k,r.length,...ms.map(m=>aggregate(r,w.agg||'sum',m))]);
   let si=1,dir=-1;const draw=()=>{data.sort((a,b)=>(typeof a[si]==='number'?a[si]-b[si]:a[si].localeCompare(b[si]))*dir);
-   el.innerHTML=`<div class="scroll"><table><thead><tr>${[w.dim,'Registros',...ms].map((h,i)=>`<th class="${i?'n':''}">${esc(h)}${i===si?(dir<0?' ▼':' ▲'):''}</th>`).join('')}</tr></thead><tbody>${data.map(r=>`<tr>${r.map((v,i)=>`<td class="${i?'n':''}">${i?fmt(v,2):esc(v)}</td>`).join('')}</tr>`).join('')}</tbody>
+   el.innerHTML=`<div class="scroll"><table><thead><tr>${[w.dim,'Registros',...ms.map(m=>label(m,w.agg))].map((h,i)=>`<th class="${i?'n':''}">${esc(h)}${i===si?(dir<0?' ▼':' ▲'):''}</th>`).join('')}</tr></thead><tbody>${data.map(r=>`<tr>${r.map((v,i)=>`<td class="${i?'n':''}">${i?fmt(v,2):esc(v)}</td>`).join('')}</tr>`).join('')}</tbody>
    <tfoot><tr><th>TOTAL</th><th class="n">${fmt(rows.length)}</th>${ms.map(m=>`<th class="n">${fmt(aggregate(rows,w.agg||'sum',m),2)}</th>`).join('')}</tr></tfoot></table></div>`;
    $$('thead th',el).forEach((th,i)=>th.onclick=()=>{dir=si===i?-dir:-1;si=i;draw()});$$('tbody tr',el).forEach((tr,i)=>tr.onclick=()=>crossFilter(w.dim,data[i][0]))};draw();
  },
@@ -65,7 +65,7 @@ const R={
   const m=series(w)[0],p=byPeriod(rows,w.gran||'month'),keys=[...groupBy(rows,w.dim,c.type==='multi').keys()].sort();
   const cells=p.map(x=>{const g=groupBy(x.rows,w.dim,c.type==='multi');return keys.map(k=>g.has(k)?val(g.get(k),m,w.agg):null)});
   const max=Math.max(1e-9,...cells.flat().filter(v=>v!=null));
-  el.innerHTML=`<div class="sub">${esc(label(m))}</div><div class="scroll"><table><thead><tr><th>${esc(w.dim)}</th>${p.map(x=>`<th class="n">${x.l}</th>`).join('')}</tr></thead><tbody>${keys.map((k,i)=>`<tr><td>${esc(k)}</td>${cells.map(col=>`<td class="n" style="background:rgba(0,168,89,${col[i]?.08+.6*col[i]/max:0})">${col[i]==null?'':fmt(col[i])}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
+  el.innerHTML=`<div class="sub">${esc(label(m,w.agg))}</div><div class="scroll"><table><thead><tr><th>${esc(w.dim)}</th>${p.map(x=>`<th class="n">${x.l}</th>`).join('')}</tr></thead><tbody>${keys.map((k,i)=>`<tr><td>${esc(k)}</td>${cells.map(col=>`<td class="n" style="background:rgba(0,168,89,${col[i]?.08+.6*col[i]/max:0})">${col[i]==null?'':fmt(col[i])}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
  },
  records(el,w,rows){
   const cols=S.f.cols.filter(c=>!['ignore','photo','file','coords'].includes(c.type)).filter(c=>rows.some(r=>r[c.name]));

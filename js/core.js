@@ -4,7 +4,7 @@ const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&
 const uid=()=>Math.random().toString(36).slice(2,9);
 const fmt=(n,d=1)=>n==null||!isFinite(n)?'—':n.toLocaleString('pt-BR',{maximumFractionDigits:d});
 const TYPES={date:'Data',number:'Quantitativo (número)',category:'Categoria',multi:'Lista (vários itens)',text:'Texto',photo:'Foto (Drive)',file:'Arquivo / PDF (Drive)',coords:'Coordenada',ignore:'Ignorar'};
-const AGGS={sum:'Soma',avg:'Média',count:'Contagem',max:'Máximo',min:'Mínimo',distinct:'Valores distintos'};
+const AGGS={sum:'Soma',avg:'Média',count:'Contagem',max:'Máximo',min:'Mínimo',distinct:'Contagem distinta (sem repetir)'};
 
 function toNum(s){ s=String(s??'').trim().replace(/^R\$\s*/,''); if(!s)return null;
   if(s.includes(','))s=s.replace(/\./g,'').replace(',','.'); else if(/^-?\d{1,3}(\.\d{3})+$/.test(s))s=s.replace(/\./g,'');
@@ -82,7 +82,10 @@ function makeFront(name,url,head,rows,cols){
 }
 function aggregate(rows,agg,col){
   if(agg==='count')return rows.length;
-  if(agg==='distinct')return new Set(rows.map(r=>r[col]).filter(Boolean)).size;
+  if(agg==='distinct'){ // ignora repetições, inclusive diferenças de maiúsculas, acentos e espaços
+    const multi=S.f&&colOf(S.f,col)?.type==='multi',set=new Set();
+    for(const r of rows)for(const v of multi?String(r[col]||'').split(/\s+,\s+/):[r[col]||'']){const k=v.normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/\s+/g,' ').trim().toLowerCase();if(k)set.add(k)}
+    return set.size}
   let s=0,n=0,mx=-Infinity,mn=Infinity;
   for(const r of rows){const v=toNum(r[col]); if(v==null)continue; s+=v;n++; if(v>mx)mx=v; if(v<mn)mn=v}
   if(agg==='avg')return n?s/n:0; if(agg==='max')return n?mx:0; if(agg==='min')return n?mn:0; return s;
