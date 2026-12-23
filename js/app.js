@@ -37,12 +37,9 @@ async function reload(){
 function renderSide(){$('#fronts').innerHTML=store.fronts.map(f=>`<div class="front ${f.id===store.cur?'on':''}" data-id="${esc(f.id)}">${esc(f.name)}</div>`).join('');$$('.front').forEach(e=>e.onclick=()=>open(e.dataset.id))}
 function renderTop(){const f=S.f;
   $('#top').innerHTML=f?`<h1>${esc(f.name)}<small>${S.loaded&&S.rows.length?`${fmt(S.rows.length)} registros · atualizado ${S.loaded.toLocaleTimeString('pt-BR').slice(0,5)}`:''}</small></h1>
-   <button class="btn" data-a="reload">⟳ Atualizar</button><button class="btn edbtn" data-a="cfg">⚙ Configurar frente</button><button class="btn" data-a="csv">⬇ CSV</button><button class="btn" data-a="print">🖨 PDF</button><button class="btn" data-a="present">⛶ Apresentar</button>`:'<h1>Painel de obras</h1>';
-  const acts={reload,cfg:()=>frontModal(f),csv:exportCSV,print:()=>window.print(),present:()=>{const on=document.body.classList.toggle('present');on?document.documentElement.requestFullscreen?.().catch(()=>{}):document.fullscreenElement&&document.exitFullscreen();setTimeout(renderGrid,300)}};
+   <button class="btn" data-a="reload">⟳ Atualizar</button><button class="btn edbtn" data-a="cfg">⚙ Configurar frente</button><button class="btn pub" data-a="word">⬇ Word</button><button class="btn pub" data-a="pdf">⬇ PDF</button><button class="btn" data-a="present">⛶ Apresentar</button>`:'<h1>Painel de obras</h1>';
+  const acts={reload,cfg:()=>frontModal(f),word:()=>reportModal('docx'),pdf:()=>reportModal('pdf'),present:()=>{const on=document.body.classList.toggle('present');on?document.documentElement.requestFullscreen?.().catch(()=>{}):document.fullscreenElement&&document.exitFullscreen();setTimeout(renderGrid,300)}};
   $$('#top [data-a]').forEach(b=>b.onclick=()=>acts[b.dataset.a]())}
-function exportCSV(){const cols=S.f.cols.filter(c=>c.type!=='ignore').map(c=>c.name);
-  const safe=v=>/^[=+@]|^-(?![\d])/.test(v)?"'"+v:v;
-  download(S.f.name+'.csv','\ufeff'+Papa.unparse({fields:cols,data:filtered().map(r=>cols.map(c=>safe(r[c]||'')))},{delimiter:';'}),'text/csv')}
 function download(name,text,type){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([text],{type}));a.download=name;a.click()}
 
 function renderFilters(){const f=S.f,el=$('#filters'),x=S.filt,openSet=$$('details.ms[open]',el).map(d=>d.dataset.c);
