@@ -180,9 +180,9 @@ function gearClick(){
 }
 $('#gear').onclick=gearClick;
 $('#newFront').onclick=()=>frontModal();$('#driveBtn').onclick=driveModal;$('#backupBtn').onclick=backupModal;
-const setTheme=t=>{document.documentElement.dataset.theme=t;localStorage.setItem('obrabi.theme',t)};
-setTheme(localStorage.getItem('obrabi.theme')||'dark');
-$('#themeBtn').onclick=()=>{setTheme(document.documentElement.dataset.theme==='dark'?'light':'dark');renderGrid()};
+const setTheme=t=>{document.documentElement.dataset.theme=t};
+setTheme(localStorage.getItem('obrabi.tema')||'light'); // claro por padrão; só grava quando a pessoa escolhe
+$('#themeBtn').onclick=()=>{const t=document.documentElement.dataset.theme==='dark'?'light':'dark';localStorage.setItem('obrabi.tema',t);setTheme(t);renderGrid()};
 (async()=>{
   if(senha())setAdmin(true);
   const inicial=()=>[{id:'rdo-rural',name:'Terraplenagem — Zona Rural',url:DEMO}];
