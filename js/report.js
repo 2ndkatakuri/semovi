@@ -17,14 +17,12 @@ function repCfg(f,rows){
 }
 
 /* ---------- período ---------- */
-function periodRange(p,from,to){const n=new Date(),y=n.getFullYear(),m=n.getMonth();
-  const r={m:[new Date(y,m,1),new Date(y,m+1,0)],pm:[new Date(y,m-1,1),new Date(y,m,0)],y:[new Date(y,0,1),new Date(y,11,31)],py:[new Date(y-1,0,1),new Date(y-1,11,31)]}[p];
-  return r?r.map(iso):p==='all'?['','']:[from,to]}
 function periodInfo(from,to,rows){
   const dates=rows.map(r=>r.date).filter(Boolean).sort((a,b)=>a-b);
   const a=toDate(from)||dates[0]||new Date(), b=toDate(to)||dates.at(-1)||new Date();
   const sameY=a.getFullYear()===b.getFullYear(), lastDay=new Date(b.getFullYear(),b.getMonth()+1,0).getDate();
-  const month=sameY&&a.getMonth()===b.getMonth()&&a.getDate()===1&&b.getDate()===lastDay, year=sameY&&a.getMonth()===0&&a.getDate()===1&&b.getMonth()===11&&b.getDate()===31;
+  const today=to===iso(new Date());
+  const month=sameY&&a.getMonth()===b.getMonth()&&a.getDate()===1&&(b.getDate()===lastDay||today), year=!month&&sameY&&a.getMonth()===0&&a.getDate()===1&&(today||(b.getMonth()===11&&b.getDate()===31));
   const interval=`${br(a)} a ${br(b)}`;
   return {month,interval,year:sameY?''+a.getFullYear():`${a.getFullYear()}-${b.getFullYear()}`,
     cover:month?`${MESES[a.getMonth()]} DE ${a.getFullYear()}`:year?`ANO DE ${a.getFullYear()}`:interval.toUpperCase(),
@@ -66,8 +64,8 @@ function buildBlocks(sources,o){
     if(c.objetivo){B.push({t:'h',text:'OBJETIVO DAS AÇÕES'});paras(c.objetivo)}
     const pics=rows.flatMap(r=>r.photos.map(path=>({path,front:r.front.id,local:localOf(r)})));
     if(pics.length){pics.forEach(p=>p.n=++fig);B.push({t:'caption',label:`Quadro ${++quadro}`,text:`Registros fotográficos de campo que compreendem as atividades ${P.phrase}.`},{t:'photos',items:pics})}
-    const seen=new Set(),reg=[],hasAct=rows.some(r=>r.activity);
-    for(const r of rows){const row=[br(r.date),localOf(r),...(hasAct?[r.activity]:[])],k=row.join('|');if(!seen.has(k)){seen.add(k);reg.push(row)}}
+    const seen=new Set(),reg=[],hasAct=rows.some(r=>r.activity),main=rows.filter(r=>r.activity||r.qty.length);
+    for(const r of main.length?main:rows){const row=[br(r.date),localOf(r),...(hasAct?[r.activity]:[])],k=row.join('|');if(!seen.has(k)){seen.add(k);reg.push(row)}}
     B.push({t:'caption',label:`Tabela ${++tab}`,text:`Registros de atividades ${P.phrase}.`},{t:'table',head:['DATA','LOCAL',...(hasAct?['ATIVIDADE']:[])],rows:reg,widths:hasAct?[15,45,40]:[20,80]});
     const tot=new Map(),loc=new Map();
     for(const r of rows)for(const[q,v]of r.qty){tot.set(q,(tot.get(q)||0)+v);const k=localOf(r);if(!loc.has(k))loc.set(k,new Map());loc.get(k).set(q,(loc.get(k).get(q)||0)+v)}
@@ -109,7 +107,7 @@ async function fetchPhotos(items,progress,signal){
 const fit=(img,w,h)=>{const k=Math.min(w/img.w,h/img.h);return[img.w*k,img.h*k]};
 
 /* ---------- Word ---------- */
-async function buildDocx(doc,A,images){
+async function buildDocx(doc,A,images,pages={}){
   await loadScript('vendor/docx.js');const D=window.docx, CM=567, PX=96/2.54;
   const bytes=u=>Uint8Array.from(atob(u.split(',')[1]),c=>c.charCodeAt(0));
   const img=(i,w,h,extra)=>new D.ImageRun({type:i.url.startsWith('data:image/png')?'png':'jpg',data:bytes(i.url),transformation:{width:Math.round(w),height:Math.round(h)},...extra});
@@ -131,7 +129,7 @@ async function buildDocx(doc,A,images){
       out.push(center(b.title,24),center(b.year,24,{spacing:{before:300,after:900}}),right(b.org.secretario,true),right(b.org.cargo,false,{spacing:{after:700}}),...b.org.equipe.split('\n').map(n=>right(n.trim(),true,{spacing:{after:200}})))}
     else if(b.t==='h')out.push(P(b.text,{spacing:{before:240,after:160},keepNext:true},{bold:true,size:22}));
     else if(b.t==='p')out.push(P(b.text,{alignment:D.AlignmentType.JUSTIFIED,indent:{firstLine:Math.round(1.25*CM)},spacing:{after:120}}));
-    else if(b.t==='toc')out.push(table(b.items.map((it,i)=>new D.TableRow({children:[cell([P(`${i+1}. ${it.text}`,{},{bold:true,size:18})],14*CM),cell([new D.Paragraph({alignment:'right',children:[new D.PageReference(it.id)]})],2*CM)]})),[14*CM,2*CM]));
+    else if(b.t==='toc')out.push(table(b.items.map((it,i)=>new D.TableRow({children:[cell([P(`${i+1}. ${it.text}`,{},{bold:true,size:18})],14*CM),cell([new D.Paragraph({alignment:'right',children:[new D.SimpleField(`PAGEREF ${it.id} \\h`,String(pages[it.id]||''))]})],2*CM)]})),[14*CM,2*CM]));
     else if(b.t==='banner'){const line=(i)=>new D.Paragraph({spacing:{after:60},children:[img(i,16*PX,16*PX*i.h/i.w)]});
       out.push(line(A.linha1),table([new D.TableRow({children:[
         cell([new D.Paragraph({children:[new D.Bookmark({id:b.id,children:[run(`${b.n}.  ${b.title}`,{bold:true})]})]}),...(b.team?[P(b.team,{spacing:{before:120}},{bold:true})]:[])],9.5*CM,{margins:{left:0,right:80}}),
@@ -160,7 +158,7 @@ async function buildDocx(doc,A,images){
 }
 
 /* ---------- PDF ---------- */
-async function buildPdf(doc,A,images){
+async function buildPdf(doc,A,images,pages={}){
   await loadScript('vendor/pdfmake.min.js');await loadScript('vendor/fontes-pdf.js');
   const CM=28.3465,C=[];let brk=false;
   const push=n=>{if(brk){n.pageBreak='before';brk=false}C.push(n)};
@@ -194,46 +192,53 @@ async function buildPdf(doc,A,images){
   const def={pageSize:'A4',pageMargins:[3*CM,3*CM,2*CM,2*CM],defaultStyle:{font:'Arimo',fontSize:12,lineHeight:1.05},content:C,
     header:p=>isCover(p)?null:{margin:[3*CM,.9*CM,2*CM,0],columns:[{image:A.semovi.url,fit:[3.6*CM,1.3*CM]},{image:A.altamira.url,fit:[4.6*CM,1.5*CM],alignment:'right'}]},
     footer:(p,n)=>isCover(p)?null:{text:['Página ',{text:''+p,bold:true},' de ',{text:''+n,bold:true}],alignment:'right',fontSize:11,margin:[0,18,2*CM,0]},
-    pageBreakBefore:(n,follow)=>n.headlineLevel===1&&n.startPosition.top>n.startPosition.pageInnerHeight*.86+85};
+    pageBreakBefore:n=>{if(/^sec\d+$/.test(n.id||''))pages[n.id]=n.startPosition.pageNumber;return n.headlineLevel===1&&n.startPosition.top>n.startPosition.pageInnerHeight*.86+85}};
   const f={normal:'LiberationSans-Regular.ttf',bold:'LiberationSans-Bold.ttf'};
   return new Promise((ok,no)=>{try{pdfMake.createPdf(def,null,{Arimo:{...f,italics:f.normal,bolditalics:f.bold}},window.OBRAFONTS).getBlob(ok)}catch(e){no(e)}});
 }
 
 /* ---------- janela de opções ---------- */
 const sheetCache=new Map();
-async function frontData(f){if(f===S.f&&S.rows.length)return S.rows;const c=sheetCache.get(f.url);if(c&&Date.now()-c.at<3e5)return c.rows;
-  const{head,rows}=await fetchSheet(f.url);if(!f.cols)Object.assign(f,{...makeFront(f.name,f.url,head,rows),id:f.id});sheetCache.set(f.url,{rows,at:Date.now()});return rows}
+async function frontData(f){if(f===S.f&&S.rows.length)return S.rows;let c=sheetCache.get(f.url);
+  if(!c||Date.now()-c.at>3e5){const d=await fetchSheet(f.url);sheetCache.set(f.url,c={...d,at:Date.now()})}
+  if(!f.cols)Object.assign(f,{...makeFront(f.name,f.url,c.head,c.rows),id:f.id});return c.rows}
 function reportModal(format){
-  const cur=S.f,org=S.admin;const dated=S.filt.from||S.filt.to;
+  const cur=S.f,org=S.admin;
   modal(`<h2>Gerar relatório</h2>
   <div class="row"><label>Tipo<select id="rt"><option value="one">Individual (uma frente)</option><option value="all">Geral (várias frentes)</option></select></label>
    <label>Formato<select id="rf"><option value="docx">Word (editável)</option><option value="pdf" ${format==='pdf'?'selected':''}>PDF</option></select></label>
-   <label>Período<select id="rp"><option value="m">Mês atual</option><option value="pm">Mês passado</option><option value="y">Ano atual</option><option value="py">Ano passado</option><option value="custom" ${dated?'selected':''}>Intervalo de datas</option><option value="all">Tudo</option></select></label></div>
-  <div class="row" id="rdates"><label>De<input type="date" id="ra" value="${S.filt.from}"></label><label>Até<input type="date" id="rb" value="${S.filt.to}"></label></div>
+   </div>
+  <p class="sub">${S.filt.from||S.filt.to?`Período: <b>${S.filt.from?br(toDate(S.filt.from)):'início'} a ${S.filt.to?br(toDate(S.filt.to)):'hoje'}</b> (filtro da tela principal)`:'Período: <b>todo o histórico</b>. Para limitar, escolha o período na tela principal antes de gerar.'}</p>
   <div id="one"><div class="row"><label>Frente<select id="rfr">${store.fronts.map(f=>`<option value="${esc(f.id)}" ${f===cur?'selected':''}>${esc(f.name)}</option>`).join('')}</select></label></div>
-   <details><summary class="btn" id="rsum">Ruas / ramais: todos</summary><div id="rruas" class="scroll" style="max-height:200px;padding:8px"></div></details></div>
+   <details><summary class="btn" id="rsum">Ruas / ramais: todos</summary><div id="rruas" class="scroll" style="max-height:200px;padding:8px"></div></details><p class="sub" id="rlink"></p></div>
   <div id="all"><p class="sub">Frentes incluídas</p><div class="scroll" style="max-height:220px">${store.fronts.map(f=>`<label style="display:block;padding:2px"><input type="checkbox" class="rsel" value="${esc(f.id)}" ${f.report?.include===false?'':'checked'}> ${esc(f.name)}</label>`).join('')}</div></div>
   <div class="row"><label>Fotos por registro<select id="rn"><option value="2">2 fotos</option><option value="1">1 foto</option><option value="0">Sem fotos</option></select></label>
    <span><input type="checkbox" id="oi"> Folha de rosto e apresentação</span><span><input type="checkbox" id="ot"> Sumário</span><span><input type="checkbox" id="of" checked> Assinatura</span></div>
   ${coverControls()}
   <p class="sub" id="rmsg"></p><progress id="rprog" style="width:100%;display:none"></progress>
   <div class="row"><button class="btn primary" id="rgo">⬇ Gerar relatório</button>${org?'<button class="btn" id="rcfg">✎ Textos e colunas do relatório</button>':''}</div>`);
-  const vis=()=>{const one=$('#rt').value==='one';$('#one').style.display=one?'':'none';$('#all').style.display=one?'none':'';$('#rdates').style.display=$('#rp').value==='custom'?'':'none'};
-  $('#rt').onchange=()=>{const all=$('#rt').value==='all';$('#oi').checked=$('#ot').checked=all;vis()};$('#rp').onchange=vis;vis();
+  const vis=()=>{const one=$('#rt').value==='one';$('#one').style.display=one?'':'none';$('#all').style.display=one?'none':'';};
+  $('#rt').onchange=()=>{const all=$('#rt').value==='all';$('#oi').checked=$('#ot').checked=all;vis()};vis();
   const loadRuas=async()=>{const f=store.fronts.find(x=>x.id===$('#rfr').value),box=$('#rruas');box.textContent='Carregando…';$('#rsum').textContent='Ruas / ramais: todos';
     try{const rows=await frontData(f);if(!box.isConnected||$('#rfr').value!==f.id)return;const c=repCfg(f,rows),vals=[...new Set(rows.map(r=>String(r[c.rua]||'').replace(/\s+,\s+/g,', ').trim()).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'pt',{numeric:true}));
       box.innerHTML=`<input type="search" placeholder="Buscar…" id="rq" style="width:100%">`+vals.map(v=>`<label style="display:block"><input type="checkbox" class="rrua" value="${esc(v)}"> ${esc(v)}</label>`).join('');
       $('#rq').oninput=e=>$$('#rruas label').forEach(l=>l.style.display=l.textContent.toLowerCase().includes(e.target.value.toLowerCase())?'block':'none');
       box.onchange=()=>{const n=$$('.rrua:checked').length;$('#rsum').textContent='Ruas / ramais: '+(n?n+' selecionado(s)':'todos')}}catch(e){box.textContent=e.message}};
-  $('#rfr').onchange=loadRuas;loadRuas();
+  // frentes da mesma seção (ex.: dados + fotos) entram juntas, como no relatório geral
+  const linked=id=>{const key=f=>{const c=repCfg(f,[]);return c.title+'|'+c.team},base=key(store.fronts.find(f=>f.id===id));return store.fronts.filter(f=>key(f)===base).map(f=>f.id)};
+  const showLink=()=>{const id=$('#rfr').value,o=linked(id).filter(x=>x!==id).map(x=>store.fronts.find(f=>f.id===x).name);$('#rlink').textContent=o.length?'Inclui também (mesma seção): '+o.join(', '):''};
+  $('#rfr').onchange=()=>{showLink();loadRuas()};showLink();loadRuas();
   $('#rcfg')&&($('#rcfg').onclick=()=>reportConfig($('#rfr').value));
-  const readOpts=()=>{const one=$('#rt').value==='one',[from,to]=periodRange($('#rp').value,$('#ra').value,$('#rb').value);
-    return {one,ids:one?[$('#rfr').value]:$$('.rsel:checked').map(i=>i.value),from,to,photos:+$('#rn').value,ruas:one?$$('.rrua:checked').map(i=>i.value):null,intro:$('#oi').checked,toc:$('#ot').checked,final:$('#of').checked}};
-  const collect=async o=>{const out=[];for(const id of o.ids){const f=store.fronts.find(x=>x.id===id);try{const rows=await frontData(f);out.push(...normalize(f,repCfg(f,rows),rows,o))}catch(e){console.warn(e)}}return out};
+  const readOpts=()=>{const one=$('#rt').value==='one';
+    return {one,ids:one?linked($('#rfr').value):$$('.rsel:checked').map(i=>i.value),from:S.filt.from,to:S.filt.to,photos:+$('#rn').value,ruas:one?$$('.rrua:checked').map(i=>i.value):null,intro:$('#oi').checked,toc:$('#ot').checked,final:$('#of').checked}};
+  // no individual, os demais filtros da tela (bairro, rua, busca) também valem para a frente aberta e as ligadas a ela
+  const screenRows=(f,rows,o)=>{if(!o.one||!o.ids.includes(cur.id))return rows;if(f===cur)return filtered();
+    return rows.filter(r=>Object.entries(S.filt.v).every(([c,set])=>!set.length||!colOf(f,c)||set.includes(r[c]||'(vazio)')))};
+  const collect=async o=>{const out=[];for(const id of o.ids){const f=store.fronts.find(x=>x.id===id);try{const rows=await frontData(f);out.push(...normalize(f,repCfg(f,rows),screenRows(f,rows,o),o))}catch(e){console.warn(e)}}return out};
   const resetPick=bindCover(
     async()=>{const o=readOpts();o.photos||=2;const rows=await collect(o);return rows.sort((a,b)=>(b.date||0)-(a.date||0)).flatMap(r=>r.photos.map(path=>({path,front:r.front.id,cap:`${br(r.date).slice(0,5)} · ${localOf(r)}`})))},
     async()=>{const o=readOpts();return periodInfo(o.from,o.to,o.from&&o.to?[]:await collect(o)).cover});
-  $$('#rt,#rp,#ra,#rb,#rfr,#rn').forEach(e=>e.addEventListener('change',resetPick));
+  $$('#rt,#rfr,#rn').forEach(e=>e.addEventListener('change',resetPick));
   $('#modal .box').addEventListener('change',e=>{if(e.target.matches('.rsel,.rrua'))resetPick()});
   let signal=null;
   $('#rgo').onclick=async()=>{
@@ -247,7 +252,7 @@ function reportModal(format){
     try{
       const sources=[],fail=[];
       for(const id of ids){const f=store.fronts.find(x=>x.id===id);msg.textContent=`Lendo ${f.name}…`;
-        try{const rows=await frontData(f),cfg=repCfg(f,rows);sources.push({front:f,cfg,rows:normalize(f,cfg,rows,o)})}catch(e){fail.push(f.name)}check()}
+        try{const rows=await frontData(f),cfg=repCfg(f,rows);sources.push({front:f,cfg,rows:normalize(f,cfg,screenRows(f,rows,o),o)})}catch(e){fail.push(f.name)}check()}
       if(fail.length&&!confirm(`Não foi possível ler: ${fail.join(', ')}.\nGerar o relatório sem essas frentes?`))throw Error('Geração cancelada.');
       const total=sources.reduce((s,x)=>s+x.rows.length,0);if(!total&&one)throw Error('Nenhum registro no período selecionado.');
       const doc=buildBlocks(sources,o),items=doc.blocks.filter(b=>b.t==='photos').flatMap(b=>b.items);
@@ -256,8 +261,11 @@ function reportModal(format){
       if(items.length&&API){bar.max=items.length;images=await fetchPhotos(items,(d,t)=>{bar.value=d;msg.textContent=`Baixando fotos: ${d} de ${t}`},sig);check()}
       msg.textContent='Montando o documento… (pode levar alguns minutos)';bar.removeAttribute('value');await new Promise(r=>setTimeout(r,50));
       const A={semovi:await asset('semovi.png'),altamira:await asset('altamira.png'),linha1:lineImage(true),linha2:lineImage(false)};
-      const blob=await(fmtOut==='pdf'?buildPdf:buildDocx)(doc,A,images);check();
-      const name=`Relatorio ${one?sources[0].front.name:'Geral SEMOVI'} - ${doc.P.cover}`.replace(/[\\/:*?"<>|]+/g,'-')+'.'+fmtOut;
+      const pages={};let blob;
+      if(fmtOut==='pdf')blob=await buildPdf(doc,A,images);
+      else{if(doc.blocks.some(b=>b.t==='toc'))await buildPdf(doc,A,images,pages); // mede em que página cada frente começa
+        blob=await buildDocx(doc,A,images,pages)}check();
+      const name=`Relatorio ${one?(sources.find(s=>s.front.id===$('#rfr')?.value)||sources[0]).front.name:'Geral SEMOVI'} - ${doc.P.cover}`.replace(/[\\/:*?"<>|]+/g,'-')+'.'+fmtOut;
       const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;a.textContent='⬇ Baixar novamente';a.click();
       const missing=items.length-images.size;
       msg.innerHTML=`<b class="up">Relatório gerado</b> (${fmt(total)} registros, ${fmt(images.size)} fotos, ${fmt(blob.size/1048576)} MB).${missing?` <span class="down">${fmt(missing)} foto(s) indisponível(is).</span>`:''} `;msg.append(a);
