@@ -51,7 +51,7 @@ function buildBlocks(sources,o){
   // frentes com o mesmo título e equipe formam uma única seção
   const groups=new Map();for(const s of [...sources].sort((a,b)=>a.cfg.order-b.cfg.order)){const k=s.cfg.title+'|'+s.cfg.team;if(!groups.has(k))groups.set(k,{cfg:s.cfg,rows:[]});groups.get(k).rows.push(...s.rows)}
   const secs=[...groups.values()];
-  if(o.cover)B.push({t:'cover',date:P.cover});
+  if(o.capa.type!=='none')B.push({t:'cover',date:P.cover,spec:o.capa});
   if(o.intro){
     B.push({t:'titlepage',title,date:P.cover},{t:'break'},{t:'signers',title,year:P.year,org},{t:'break'},{t:'h',text:'APRESENTAÇÃO'});paras(org.apresentacao);B.push({t:'break'});
   }
@@ -90,8 +90,6 @@ async function toJpeg(blob,max=800){const b=await createImageBitmap(blob),k=Math
   return {url:c.toDataURL('image/jpeg',.78),w:c.width,h:c.height}}
 async function asset(name){const r=await fetch('assets/rel/'+name);if(!r.ok)throw Error('Arquivo do modelo ausente: '+name);const blob=await r.blob(),b=await createImageBitmap(blob);
   const url=await new Promise(ok=>{const f=new FileReader();f.onload=()=>ok(f.result);f.readAsDataURL(blob)});return{url,w:b.width,h:b.height}}
-async function coverImage(text){const img=new Image();img.src='assets/rel/capa.jpg';await img.decode();const c=document.createElement('canvas');c.width=img.width;c.height=img.height;const x=c.getContext('2d');
-  x.drawImage(img,0,0);x.fillStyle='#00a859';x.textAlign='right';x.textBaseline='middle';x.font='bold 27px Arial, "Liberation Sans", sans-serif';x.fillText(text,988,1367,900);return{url:c.toDataURL('image/jpeg',.88),w:c.width,h:c.height}}
 async function fetchPhotos(items,progress,signal){
   const images=new Map(),rest=[],queue=[...items];let done=0;const tick=()=>progress(++done,items.length);
   const worker=async()=>{let it;while((it=queue.shift())){if(signal.cancel)return;
@@ -126,7 +124,7 @@ async function buildDocx(doc,A,images){
   const center=(text,size,o={})=>P(text,{alignment:D.AlignmentType.CENTER,...o},{bold:true,size});
   let skipBreak=false;
   for(const b of doc.blocks){
-    if(b.t==='cover'){const c=await coverImage(b.date);cover=[new D.Paragraph({children:[img(c,21*PX,29.7*PX,floating)]})]}
+    if(b.t==='cover'){const c=await coverImage(b.spec,b.date);cover=[new D.Paragraph({children:[img(c,21*PX,29.7*PX,floating)]})]}
     else if(b.t==='break'){if(!(skipBreak))out.push(new D.Paragraph({children:[new D.PageBreak()]}));skipBreak=false}
     else if(b.t==='titlepage'){const[w,h]=fit(A.altamira,7*PX,3*PX);front.push(new D.Paragraph({alignment:'center',pageBreakBefore:!!cover,spacing:{before:1700},children:[img(A.altamira,w,h)]}),center(b.title,56,{spacing:{before:2600},indent:{left:1700,right:1700}}),center(b.date,30,{spacing:{before:2600}}));skipBreak=true}
     else if(b.t==='signers'){const right=(t,bold,o={})=>P(t,{alignment:D.AlignmentType.RIGHT,...o},{bold});
@@ -134,10 +132,10 @@ async function buildDocx(doc,A,images){
     else if(b.t==='h')out.push(P(b.text,{spacing:{before:240,after:160},keepNext:true},{bold:true,size:22}));
     else if(b.t==='p')out.push(P(b.text,{alignment:D.AlignmentType.JUSTIFIED,indent:{firstLine:Math.round(1.25*CM)},spacing:{after:120}}));
     else if(b.t==='toc')out.push(table(b.items.map((it,i)=>new D.TableRow({children:[cell([P(`${i+1}. ${it.text}`,{},{bold:true,size:18})],14*CM),cell([new D.Paragraph({alignment:'right',children:[new D.PageReference(it.id)]})],2*CM)]})),[14*CM,2*CM]));
-    else if(b.t==='banner'){const line=(i)=>{const[w,h]=fit(i,13*PX,9);return new D.Paragraph({alignment:'right',spacing:{after:60},children:[img(i,w,h)]})};
+    else if(b.t==='banner'){const line=(i)=>new D.Paragraph({spacing:{after:60},children:[img(i,16*PX,16*PX*i.h/i.w)]});
       out.push(line(A.linha1),table([new D.TableRow({children:[
-        cell([new D.Paragraph({children:[new D.Bookmark({id:b.id,children:[run(`${b.n}.  ${b.title}`,{bold:true})]})]}),...(b.team?[P(b.team,{spacing:{before:120}},{bold:true})]:[])],9.5*CM),
-        cell([P(b.code,{alignment:'right'},{size:20}),new D.Paragraph({alignment:'right',children:[run('PERÍODO: ',{size:20}),run(b.period,{size:20,bold:true})]})],6.5*CM)]})],[9.5*CM,6.5*CM],{borders:noB}),line(A.linha2))}
+        cell([new D.Paragraph({children:[new D.Bookmark({id:b.id,children:[run(`${b.n}.  ${b.title}`,{bold:true})]})]}),...(b.team?[P(b.team,{spacing:{before:120}},{bold:true})]:[])],9.5*CM,{margins:{left:0,right:80}}),
+        cell([P(b.code,{alignment:'right'},{size:20}),new D.Paragraph({alignment:'right',children:[run('PERÍODO: ',{size:20}),run(b.period,{size:20,bold:true})]})],6.5*CM,{margins:{left:80,right:0}})]})],[9.5*CM,6.5*CM],{borders:noB,margins:{left:0,right:0}}),line(A.linha2))}
     else if(b.t==='caption')out.push(new D.Paragraph({keepNext:true,spacing:{before:240,after:100},children:[run(b.label+' - ',{bold:true,size:20}),run(b.text,{size:20})]}));
     else if(b.t==='photos'){const W=7.25*CM,rows=[];
       for(let i=0;i<b.items.length;i+=2){const pair=[b.items[i],b.items[i+1]];
@@ -169,16 +167,16 @@ async function buildPdf(doc,A,images){
   const line={hLineWidth:()=>.6,vLineWidth:()=>.6,paddingLeft:()=>4,paddingRight:()=>4};
   const center=(text,fontSize,margin)=>({text,fontSize,bold:true,alignment:'center',margin});
   for(const b of doc.blocks){
-    if(b.t==='cover'){const c=await coverImage(b.date);push({image:c.url,width:595.28,height:841.89,absolutePosition:{x:0,y:0}});push({text:' ',id:'fimcapa'});brk=true}
+    if(b.t==='cover'){const c=await coverImage(b.spec,b.date);push({image:c.url,width:595.28,height:841.89,absolutePosition:{x:0,y:0}});push({text:' ',id:'fimcapa'});brk=true}
     else if(b.t==='break')brk=true;
     else if(b.t==='titlepage'){push({image:A.altamira.url,fit:[7*CM,3*CM],alignment:'center'});push(center(b.title,28,[0,130,0,0]));push(center(b.date,15,[0,130,0,0]))}
     else if(b.t==='signers'){push(center(b.title,12));push(center(b.year,12,[0,14,0,45]));push({text:b.org.secretario,bold:true,alignment:'right'});push({text:b.org.cargo,alignment:'right',margin:[0,0,0,34]});b.org.equipe.split('\n').forEach(n=>push({text:n.trim(),bold:true,alignment:'right',margin:[0,0,0,10]}))}
     else if(b.t==='h')push({text:b.text,bold:true,fontSize:11,margin:[0,10,0,8],headlineLevel:1});
     else if(b.t==='p')push({text:b.text,alignment:'justify',leadingIndent:35,margin:[0,0,0,6]});
     else if(b.t==='toc')push({table:{widths:['*',35],body:b.items.map((it,i)=>[{text:`${i+1}. ${it.text}`,bold:true,fontSize:9},{pageReference:it.id,alignment:'right',fontSize:9}])},layout:{vLineWidth:()=>0,hLineWidth:()=>.5}});
-    else if(b.t==='banner'){push({image:A.linha1.url,width:13*CM,alignment:'right',margin:[0,0,0,4]});
+    else if(b.t==='banner'){push({image:A.linha1.url,width:16*CM,margin:[0,0,0,5]});
       push({columns:[{width:'*',stack:[{text:`${b.n}.  ${b.title}`,bold:true,id:b.id},...(b.team?[{text:b.team,bold:true,margin:[0,6,0,0]}]:[])]},{width:6.2*CM,alignment:'right',fontSize:10,stack:[b.code,{text:['PERÍODO: ',{text:b.period,bold:true}],margin:[0,4,0,0]}]}],columnGap:10});
-      push({image:A.linha2.url,width:13*CM,alignment:'right',margin:[0,4,0,8]})}
+      push({image:A.linha2.url,width:16*CM,margin:[0,5,0,8]})}
     else if(b.t==='caption')push({text:[{text:b.label+' - ',bold:true},b.text],fontSize:10,margin:[0,10,0,5],headlineLevel:1});
     else if(b.t==='photos'){const body=[];
       for(let i=0;i<b.items.length;i+=2){const pair=[b.items[i],b.items[i+1]];
@@ -216,7 +214,8 @@ function reportModal(format){
    <details><summary class="btn" id="rsum">Ruas / ramais: todos</summary><div id="rruas" class="scroll" style="max-height:200px;padding:8px"></div></details></div>
   <div id="all"><p class="sub">Frentes incluídas</p><div class="scroll" style="max-height:220px">${store.fronts.map(f=>`<label style="display:block;padding:2px"><input type="checkbox" class="rsel" value="${esc(f.id)}" ${f.report?.include===false?'':'checked'}> ${esc(f.name)}</label>`).join('')}</div></div>
   <div class="row"><label>Fotos por registro<select id="rn"><option value="2">2 fotos</option><option value="1">1 foto</option><option value="0">Sem fotos</option></select></label>
-   <span><input type="checkbox" id="oc" checked> Capa</span><span><input type="checkbox" id="oi"> Folha de rosto e apresentação</span><span><input type="checkbox" id="ot"> Sumário</span><span><input type="checkbox" id="of" checked> Assinatura</span></div>
+   <span><input type="checkbox" id="oi"> Folha de rosto e apresentação</span><span><input type="checkbox" id="ot"> Sumário</span><span><input type="checkbox" id="of" checked> Assinatura</span></div>
+  ${coverControls()}
   <p class="sub" id="rmsg"></p><progress id="rprog" style="width:100%;display:none"></progress>
   <div class="row"><button class="btn primary" id="rgo">⬇ Gerar relatório</button>${org?'<button class="btn" id="rcfg">✎ Textos e colunas do relatório</button>':''}</div>`);
   const vis=()=>{const one=$('#rt').value==='one';$('#one').style.display=one?'':'none';$('#all').style.display=one?'none':'';$('#rdates').style.display=$('#rp').value==='custom'?'':'none'};
@@ -228,12 +227,21 @@ function reportModal(format){
       box.onchange=()=>{const n=$$('.rrua:checked').length;$('#rsum').textContent='Ruas / ramais: '+(n?n+' selecionado(s)':'todos')}}catch(e){box.textContent=e.message}};
   $('#rfr').onchange=loadRuas;loadRuas();
   $('#rcfg')&&($('#rcfg').onclick=()=>reportConfig($('#rfr').value));
+  const readOpts=()=>{const one=$('#rt').value==='one',[from,to]=periodRange($('#rp').value,$('#ra').value,$('#rb').value);
+    return {one,ids:one?[$('#rfr').value]:$$('.rsel:checked').map(i=>i.value),from,to,photos:+$('#rn').value,ruas:one?$$('.rrua:checked').map(i=>i.value):null,intro:$('#oi').checked,toc:$('#ot').checked,final:$('#of').checked}};
+  const collect=async o=>{const out=[];for(const id of o.ids){const f=store.fronts.find(x=>x.id===id);try{const rows=await frontData(f);out.push(...normalize(f,repCfg(f,rows),rows,o))}catch(e){console.warn(e)}}return out};
+  const resetPick=bindCover(
+    async()=>{const o=readOpts();o.photos||=2;const rows=await collect(o);return rows.sort((a,b)=>(b.date||0)-(a.date||0)).flatMap(r=>r.photos.map(path=>({path,front:r.front.id,cap:`${br(r.date).slice(0,5)} · ${localOf(r)}`})))},
+    async()=>{const o=readOpts();return periodInfo(o.from,o.to,o.from&&o.to?[]:await collect(o)).cover});
+  $$('#rt,#rp,#ra,#rb,#rfr,#rn').forEach(e=>e.addEventListener('change',resetPick));
+  $('#modal .box').addEventListener('change',e=>{if(e.target.matches('.rsel,.rrua'))resetPick()});
   let signal=null;
   $('#rgo').onclick=async()=>{
     if(signal){signal.cancel=true;return}
-    const one=$('#rt').value==='one',ids=one?[$('#rfr').value]:$$('.rsel:checked').map(i=>i.value),[from,to]=periodRange($('#rp').value,$('#ra').value,$('#rb').value),fmtOut=$('#rf').value;
+    const o={...readOpts(),capa:coverSpec()},{one,ids,from,to}=o,fmtOut=$('#rf').value;
     if(!ids.length)return toast('Selecione ao menos uma frente.');if(from&&to&&from>to)return toast('A data inicial é posterior à final.');
-    const o={from,to,photos:+$('#rn').value,ruas:one?$$('.rrua:checked').map(i=>i.value):null,cover:$('#oc').checked,intro:$('#oi').checked,toc:$('#ot').checked,final:$('#of').checked};
+    if(o.capa.type==='foto'&&!o.capa.photos.length)return toast('Escolha as fotos da capa ou selecione outra capa.');
+    if(o.capa.type==='upload'&&!o.capa.upload)return toast('Envie a imagem da capa ou selecione outra capa.');
     const msg=$('#rmsg'),bar=$('#rprog'),go=$('#rgo'),sig=signal={cancel:false};go.textContent='✕ Cancelar';bar.style.display='';bar.removeAttribute('value');
     const check=()=>{if(sig.cancel||!msg.isConnected){sig.cancel=true;throw Error('Geração cancelada.')}};
     try{
@@ -247,7 +255,7 @@ function reportModal(format){
       let images=new Map();
       if(items.length&&API){bar.max=items.length;images=await fetchPhotos(items,(d,t)=>{bar.value=d;msg.textContent=`Baixando fotos: ${d} de ${t}`},sig);check()}
       msg.textContent='Montando o documento… (pode levar alguns minutos)';bar.removeAttribute('value');await new Promise(r=>setTimeout(r,50));
-      const A={};for(const n of ['semovi','altamira','linha1','linha2'])A[n]=await asset(n+'.png');
+      const A={semovi:await asset('semovi.png'),altamira:await asset('altamira.png'),linha1:lineImage(true),linha2:lineImage(false)};
       const blob=await(fmtOut==='pdf'?buildPdf:buildDocx)(doc,A,images);check();
       const name=`Relatorio ${one?sources[0].front.name:'Geral SEMOVI'} - ${doc.P.cover}`.replace(/[\\/:*?"<>|]+/g,'-')+'.'+fmtOut;
       const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;a.textContent='⬇ Baixar novamente';a.click();
