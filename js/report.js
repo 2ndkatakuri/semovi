@@ -55,7 +55,9 @@ function buildBlocks(sources,o){
   }
   if(o.toc&&secs.length>1)B.push({t:'h',text:'SUMÁRIO'},{t:'toc',items:secs.map((s,i)=>({id:'sec'+i,text:`${s.cfg.title}${s.cfg.team?' — '+s.cfg.team:''}`}))},{t:'break'});
   let fig=0,quadro=0,tab=0,graf=0;
-  const dash=o.dash?secs.map(s=>s.rows.length?dashSection(s.rows):null):[];
+  secs.forEach(s=>s.rows.sort((a,b)=>(a.date||0)-(b.date||0)));
+  const pipa=secs.map(s=>s.rows.length&&isPipa(s.rows)?pipaSection(s.rows,s.cfg,P):null);
+  const dash=secs.map((s,i)=>pipa[i]?pipa[i]:o.dash&&s.rows.length?dashSection(s.rows):null);
   if(o.dash&&!o.one&&secs.length>1){
     B.push({t:'h',text:'RESUMO GERAL'},{t:'caption',label:`Tabela ${++tab}`,text:`Principais números ${P.phrase}.`},{t:'table',head:['FRENTE DE SERVIÇO','REGISTROS','PRINCIPAIS NÚMEROS'],widths:[40,14,46],
       rows:secs.map((s,i)=>[s.cfg.title+(s.cfg.team?' — '+s.cfg.team:''),dash[i]?fmt(dash[i].count):'0',dash[i]?dash[i].kpis.filter(k=>!k.isCount).map(k=>`${k.title}: ${k.value}${k.unit&&!k.title.includes('('+k.unit+')')?' '+k.unit:''}`).join('\n')||'—':'Sem atividades'])},{t:'break'});
@@ -67,11 +69,13 @@ function buildBlocks(sources,o){
     if(!rows.length){B.push({t:'p',text:`Referente às atividades de ${c.title.toLowerCase()}, não houve atividades registradas ${P.inPhrase}.`});return}
     if(c.descricao){B.push({t:'h',text:'DESCRIÇÃO DAS ATIVIDADES DESENVOLVIDAS'});paras(c.descricao)}
     if(c.objetivo){B.push({t:'h',text:'OBJETIVO DAS AÇÕES'});paras(c.objetivo)}
-    const d=dash[i];
+    const d=pipa[i]?null:dash[i], num={graf,tab};
+    if(pipa[i]){pipa[i].blocks(B,num);graf=num.graf;tab=num.tab}
     if(d?.kpis.length)B.push({t:'kpis',items:d.kpis});
     for(const g of d?.charts||[])B.push({t:'chart',label:`Gráfico ${++graf}`,text:`${g.title}, ${P.interval}.`,img:g.img});
-    const pics=rows.flatMap(r=>r.photos.map(path=>({path,front:r.front.id,local:localOf(r)})));
+    const pics=rows.flatMap(r=>r.photos.map(path=>({path,front:r.front.id,local:localOf(r),act:pipa[i]?pipaAct(r):''})));
     if(pics.length){pics.forEach(p=>p.n=++fig);B.push({t:'caption',label:`Quadro ${++quadro}`,text:`Registros fotográficos de campo que compreendem as atividades ${P.phrase}.`},{t:'photos',items:pics})}
+    if(pipa[i])return; // a água tem tabelas próprias
     const seen=new Set(),reg=[],hasAct=rows.some(r=>r.activity),main=rows.filter(r=>r.activity||r.qty.length);
     for(const r of main.length?main:rows){const row=[br(r.date),localOf(r),...(hasAct?[r.activity]:[])],k=row.join('|');if(!seen.has(k)){seen.add(k);reg.push(row)}}
     B.push({t:'caption',label:`Tabela ${++tab}`,text:`Registros de atividades ${P.phrase}.`},{t:'table',head:['DATA','LOCAL',...(hasAct?['ATIVIDADE']:[])],rows:reg,widths:hasAct?[15,45,40]:[20,80]});
@@ -147,11 +151,11 @@ async function buildDocx(doc,A,images,pages={}){
       for(let i=0;i<b.items.length;i+=2){const pair=[b.items[i],b.items[i+1]];
         const row=fn=>new D.TableRow({cantSplit:true,children:pair.map(p=>cell(p?fn(p):[P('')],W))});
         rows.push(row(p=>{const im=images.get(p.front+'|'+p.path);if(!im)return[P('Foto indisponível',{alignment:'center',spacing:{before:900,after:900}},{size:18,color:'888888'})];const[w,h]=fit(im,6.85*PX,5.14*PX);return[new D.Paragraph({alignment:'center',keepNext:true,children:[img(im,w,h)]})]}),
-          row(p=>[P(`Figura ${p.n}:`,{keepNext:true},{bold:true,size:20})]),row(p=>[new D.Paragraph({children:[run('Local: ',{bold:true,size:20}),run(p.local,{size:20})]})]))}
+          row(p=>[new D.Paragraph({keepNext:true,children:[run(`Figura ${p.n}:`,{bold:true,size:20}),run(p.act?' '+p.act:'',{size:20})]})]),row(p=>[new D.Paragraph({children:[run('Local: ',{bold:true,size:20}),run(p.local,{size:20})]})]))}
       out.push(table(rows,[W,W]))}
     else if(b.t==='table'){const total=b.head.length>3?16*CM:14.5*CM,sum=b.widths.reduce((a,c)=>a+c),ws=b.widths.map(w=>total*w/sum),size=b.small?14:18;
       const row=(vals,o={})=>new D.TableRow({cantSplit:true,tableHeader:!!o.header,children:vals.map((v,i)=>cell([P(String(v),{alignment:o.header||i?'center':'left'},{bold:o.bold,size})],ws[i],o.bold?{shading:{fill:'D9D9D9'}}:{}))});
-      out.push(table([row(b.head,{bold:true,header:true}),...b.rows.map(r=>row(r)),...(b.foot?[row(b.foot,{bold:true})]:[])],ws))}
+      out.push(table([row(b.head,{bold:true,header:true}),...b.rows.map(r=>r.span?new D.TableRow({cantSplit:true,children:[cell([new D.Paragraph({alignment:'center',keepNext:true,children:[run(r.span,{bold:true,size})]})],total,{columnSpan:ws.length})]}):r.total?row(r.total,{bold:true}):row(r)),...(b.foot?[row(b.foot,{bold:true})]:[])],ws))}
     else if(b.t==='kpis'){const G={style:D.BorderStyle.SINGLE,size:4,color:'BBBBBB'},T={style:D.BorderStyle.SINGLE,size:24,color:'00A859'},n=Math.min(4,b.items.length),w=WIDTH/n;
       out.push(P('INDICADORES DO PERÍODO',{spacing:{before:240,after:160},keepNext:true},{bold:true,size:22}));
       const rows=[];for(let i=0;i<b.items.length;i+=n)rows.push(new D.TableRow({cantSplit:true,children:Array.from({length:n},(_,j)=>{const k=b.items[i+j];
@@ -197,11 +201,11 @@ async function buildPdf(doc,A,images,pages={}){
         body.push(pair.map(p=>{if(!p)return'';const im=images.get(p.front+'|'+p.path);
           const pic=im?{image:im.url,fit:[6.85*CM,5.14*CM],alignment:'center'}:{text:'Foto indisponível',color:'#888',alignment:'center',margin:[0,60,0,60]};
           // cada célula reúne foto, figura e local para não se separarem entre páginas
-          return{stack:[pic,{canvas:[{type:'line',x1:-4,y1:0,x2:7.25*CM-4.6,y2:0,lineWidth:.6}],margin:[0,3,0,1]},{text:`Figura ${p.n}:`,bold:true,fontSize:10},{text:[{text:'Local: ',bold:true},p.local],fontSize:10}]}}))}
+          return{stack:[pic,{canvas:[{type:'line',x1:-4,y1:0,x2:7.25*CM-4.6,y2:0,lineWidth:.6}],margin:[0,3,0,1]},{text:[{text:`Figura ${p.n}:`,bold:true},p.act?' '+p.act:''],fontSize:10},{text:[{text:'Local: ',bold:true},p.local],fontSize:10}]}}))}
       push({columns:[{width:'*',text:''},{width:'auto',table:{widths:[7.25*CM-9,7.25*CM-9],body,dontBreakRows:true},layout:line},{width:'*',text:''}]})}
     else if(b.t==='table'){const sum=b.widths.reduce((a,c)=>a+c),total=(b.head.length>3?16:14.5)*CM-b.head.length*9,fs=b.small?7:9;
       const row=(v,bold)=>v.map((t,i)=>({text:String(t),bold,fontSize:fs,alignment:bold||i?'center':'left',fillColor:bold?'#d9d9d9':null}));
-      push({columns:[{width:'*',text:''},{width:'auto',table:{headerRows:1,dontBreakRows:true,widths:b.widths.map(w=>total*w/sum),body:[row(b.head,true),...b.rows.map(r=>row(r)),...(b.foot?[row(b.foot,true)]:[])]},layout:line},{width:'*',text:''}]})}
+      push({columns:[{width:'*',text:''},{width:'auto',table:{headerRows:1,dontBreakRows:true,widths:b.widths.map(w=>total*w/sum),body:[row(b.head,true),...b.rows.map(r=>r.span?[{text:r.span,bold:true,fontSize:fs,alignment:'center',colSpan:b.head.length},...b.head.slice(1).map(()=>({}))]:r.total?row(r.total,true):row(r)),...(b.foot?[row(b.foot,true)]:[])]},layout:line},{width:'*',text:''}]})}
     else if(b.t==='kpis'){const n=Math.min(4,b.items.length),body=[];
       for(let i=0;i<b.items.length;i+=n)body.push(Array.from({length:n},(_,j)=>{const k=b.items[i+j];if(!k)return{text:'',border:[false,false,false,false]};
         return{alignment:'center',margin:[0,4,0,3],stack:[{canvas:[{type:'rect',x:0,y:0,w:36,h:3,color:'#00a859'}],margin:[0,0,0,3]},{text:k.title,fontSize:7.5,color:'#555555'},{text:[{text:k.value,bold:true,fontSize:15,color:'#00864a'},{text:k.unit?' '+k.unit:'',fontSize:8.5,color:'#555555'}]},{text:k.sub,fontSize:7,color:'#777777'}]}}));
@@ -304,6 +308,7 @@ async function reportConfig(id){
   const col=(k,l)=>`<label>${l}<select data-k="${k}"><option value="">(nenhuma)</option>${f.cols.filter(x=>!['photo','file','ignore'].includes(x.type)).map(x=>`<option ${x.name===c[k]?'selected':''}>${esc(x.name)}</option>`).join('')}</select></label>`;
   modal(`<h2>Relatório — ${esc(f.name)}</h2><div id="cf">${inp('title','Título da seção',c.title)}${inp('team','Equipe',c.team)}${inp('order','Ordem no relatório geral (número)',c.order)}
   <div class="row">${col('bairro','Coluna do bairro / zona')}${col('rua','Coluna da rua / ramal')}${col('activity','Coluna da atividade')}</div>
+  ${isPipa(rows.map(r=>({raw:r})))?area('motoristas','Motoristas da tabela de abastecimento (trecho do e-mail ou placa = nome, um por linha)',c.motoristas||MOTORISTAS_PADRAO,6):''}
   <p class="sub">Colunas somadas nas tabelas</p><div class="row">${colsOf(f,'number').map(x=>`<span><input type="checkbox" class="cq" value="${esc(x.name)}" ${c.quantities.includes(x.name)?'checked':''}> ${esc(x.name)}</span>`).join('')}</div>
   ${area('apresentacao','Apresentação',c.apresentacao)}${area('descricao','Descrição das atividades',c.descricao,4)}${area('objetivo','Objetivo das ações',c.objetivo)}
  <p class="sub">Indicadores e gráficos que entram no relatório (até 8 cards e 4 gráficos)</p><div class="scroll" style="max-height:200px">${panels.map((x,i)=>`<label style="display:block;padding:2px"><input type="checkbox" class="cw" value="${i}" ${x.on?'checked':''}> ${x.w.type==='kpi'?'Card':'Gráfico'}: ${esc(x.w.title)} <span class="sub">(${esc(x.page)})</span></label>`).join('')}</div>
