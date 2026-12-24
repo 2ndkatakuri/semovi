@@ -34,7 +34,7 @@ function periodInfo(from,to,rows){
 /* ---------- montagem do conteúdo (independe do formato) ---------- */
 function normalize(front,cfg,rows,o){
   const photos=colsOf(front,'photo').map(c=>c.name), clean=v=>String(v||'').replace(/\s+,\s+/g,', ').trim();
-  return rows.map(r=>({front,cfg,date:toDate(r[front.dateCol]),bairro:clean(r[cfg.bairro]),rua:clean(r[cfg.rua]),activity:clean(r[cfg.activity]),
+  return rows.map(r=>({front,cfg,raw:r,date:toDate(r[front.dateCol]),bairro:clean(r[cfg.bairro]),rua:clean(r[cfg.rua]),activity:clean(r[cfg.activity]),
     photos:photos.map(c=>r[c]).filter(Boolean).slice(0,o.photos),
     qty:cfg.quantities.map(q=>[q,toNum(r[q])]).filter(x=>x[1])}))
    .filter(r=>{if(front.dateCol&&(o.from||o.to)){const d=iso(r.date);if(!d||(o.from&&d<o.from)||(o.to&&d>o.to))return false}return !o.ruas?.length||o.ruas.includes(r.rua)})
@@ -54,7 +54,12 @@ function buildBlocks(sources,o){
     B.push({t:'titlepage',title,date:P.cover},{t:'break'},{t:'signers',title,year:P.year,org},{t:'break'},{t:'h',text:'APRESENTAÇÃO'});paras(org.apresentacao);B.push({t:'break'});
   }
   if(o.toc&&secs.length>1)B.push({t:'h',text:'SUMÁRIO'},{t:'toc',items:secs.map((s,i)=>({id:'sec'+i,text:`${s.cfg.title}${s.cfg.team?' — '+s.cfg.team:''}`}))},{t:'break'});
-  let fig=0,quadro=0,tab=0;
+  let fig=0,quadro=0,tab=0,graf=0;
+  const dash=o.dash?secs.map(s=>s.rows.length?dashSection(s.rows):null):[];
+  if(o.dash&&!o.one&&secs.length>1){
+    B.push({t:'h',text:'RESUMO GERAL'},{t:'caption',label:`Tabela ${++tab}`,text:`Principais números ${P.phrase}.`},{t:'table',head:['FRENTE DE SERVIÇO','REGISTROS','PRINCIPAIS NÚMEROS'],widths:[40,14,46],
+      rows:secs.map((s,i)=>[s.cfg.title+(s.cfg.team?' — '+s.cfg.team:''),dash[i]?fmt(dash[i].count):'0',dash[i]?dash[i].kpis.filter(k=>!k.isCount).map(k=>`${k.title}: ${k.value}${k.unit&&!k.title.includes('('+k.unit+')')?' '+k.unit:''}`).join('\n')||'—':'Sem atividades'])},{t:'break'});
+  }
   secs.forEach((s,i)=>{const c=s.cfg,rows=s.rows.sort((a,b)=>(a.date||0)-(b.date||0));
     if(i>0)B.push({t:'break'});
     B.push({t:'banner',id:'sec'+i,n:i+1,title:c.title,team:c.team,code:`${P.year} - SEMOVI${c.team?' / '+c.team.replace('EQUIPE ',''):''}`,period:P.short});
@@ -62,6 +67,9 @@ function buildBlocks(sources,o){
     if(!rows.length){B.push({t:'p',text:`Referente às atividades de ${c.title.toLowerCase()}, não houve atividades registradas ${P.inPhrase}.`});return}
     if(c.descricao){B.push({t:'h',text:'DESCRIÇÃO DAS ATIVIDADES DESENVOLVIDAS'});paras(c.descricao)}
     if(c.objetivo){B.push({t:'h',text:'OBJETIVO DAS AÇÕES'});paras(c.objetivo)}
+    const d=dash[i];
+    if(d?.kpis.length)B.push({t:'kpis',items:d.kpis});
+    for(const g of d?.charts||[])B.push({t:'chart',label:`Gráfico ${++graf}`,text:`${g.title}, ${P.interval}.`,img:g.img});
     const pics=rows.flatMap(r=>r.photos.map(path=>({path,front:r.front.id,local:localOf(r)})));
     if(pics.length){pics.forEach(p=>p.n=++fig);B.push({t:'caption',label:`Quadro ${++quadro}`,text:`Registros fotográficos de campo que compreendem as atividades ${P.phrase}.`},{t:'photos',items:pics})}
     const seen=new Set(),reg=[],hasAct=rows.some(r=>r.activity),main=rows.filter(r=>r.activity||r.qty.length);
@@ -144,6 +152,14 @@ async function buildDocx(doc,A,images,pages={}){
     else if(b.t==='table'){const total=b.head.length>3?16*CM:14.5*CM,sum=b.widths.reduce((a,c)=>a+c),ws=b.widths.map(w=>total*w/sum),size=b.small?14:18;
       const row=(vals,o={})=>new D.TableRow({cantSplit:true,tableHeader:!!o.header,children:vals.map((v,i)=>cell([P(String(v),{alignment:o.header||i?'center':'left'},{bold:o.bold,size})],ws[i],o.bold?{shading:{fill:'D9D9D9'}}:{}))});
       out.push(table([row(b.head,{bold:true,header:true}),...b.rows.map(r=>row(r)),...(b.foot?[row(b.foot,{bold:true})]:[])],ws))}
+    else if(b.t==='kpis'){const G={style:D.BorderStyle.SINGLE,size:4,color:'BBBBBB'},T={style:D.BorderStyle.SINGLE,size:24,color:'00A859'},n=Math.min(4,b.items.length),w=WIDTH/n;
+      out.push(P('INDICADORES DO PERÍODO',{spacing:{before:240,after:160},keepNext:true},{bold:true,size:22}));
+      const rows=[];for(let i=0;i<b.items.length;i+=n)rows.push(new D.TableRow({cantSplit:true,children:Array.from({length:n},(_,j)=>{const k=b.items[i+j];
+        const line=(text,r)=>new D.Paragraph({alignment:'center',keepNext:i+n<b.items.length,children:[run(text,r)]});
+        return cell(k?[line(k.title,{size:15,color:'555555'}),new D.Paragraph({alignment:'center',keepNext:i+n<b.items.length,children:[run(k.value,{bold:true,size:30,color:'00864A'}),run(k.unit?' '+k.unit:'',{size:17,color:'555555'})]}),line(k.sub,{size:14,color:'777777'})]:[P('')],w,{borders:k?{top:T,bottom:G,left:G,right:G}:{top:none,bottom:none,left:none,right:none},margins:{left:60,right:60,top:80,bottom:80}})})}));
+      out.push(table(rows,Array(n).fill(w)),P('',{},{size:8}))}
+    else if(b.t==='chart'){const[w,h]=fit(b.img,16*PX,11*PX);
+      out.push(new D.Paragraph({keepNext:true,keepLines:true,spacing:{before:200,after:80},children:[run(b.label+' - ',{bold:true,size:20}),run(b.text,{size:20})]}),new D.Paragraph({alignment:'center',children:[img(b.img,w,h)]}))}
     else if(b.t==='sign')out.push(P('_____________________________________________',{alignment:'center',spacing:{before:1400},keepNext:true}),center(b.org.secretario,22,{keepNext:true}),P(b.org.cargo,{alignment:'center',keepNext:true},{size:20}),P(b.org.decreto,{alignment:'center'},{size:20}));
   }
   const head=()=>{const[w1,h1]=fit(A.semovi,3.6*PX,1.3*PX),[w2,h2]=fit(A.altamira,4.6*PX,1.5*PX);
@@ -186,6 +202,11 @@ async function buildPdf(doc,A,images,pages={}){
     else if(b.t==='table'){const sum=b.widths.reduce((a,c)=>a+c),total=(b.head.length>3?16:14.5)*CM-b.head.length*9,fs=b.small?7:9;
       const row=(v,bold)=>v.map((t,i)=>({text:String(t),bold,fontSize:fs,alignment:bold||i?'center':'left',fillColor:bold?'#d9d9d9':null}));
       push({columns:[{width:'*',text:''},{width:'auto',table:{headerRows:1,dontBreakRows:true,widths:b.widths.map(w=>total*w/sum),body:[row(b.head,true),...b.rows.map(r=>row(r)),...(b.foot?[row(b.foot,true)]:[])]},layout:line},{width:'*',text:''}]})}
+    else if(b.t==='kpis'){const n=Math.min(4,b.items.length),body=[];
+      for(let i=0;i<b.items.length;i+=n)body.push(Array.from({length:n},(_,j)=>{const k=b.items[i+j];if(!k)return{text:'',border:[false,false,false,false]};
+        return{alignment:'center',margin:[0,4,0,3],stack:[{canvas:[{type:'rect',x:0,y:0,w:36,h:3,color:'#00a859'}],margin:[0,0,0,3]},{text:k.title,fontSize:7.5,color:'#555555'},{text:[{text:k.value,bold:true,fontSize:15,color:'#00864a'},{text:k.unit?' '+k.unit:'',fontSize:8.5,color:'#555555'}]},{text:k.sub,fontSize:7,color:'#777777'}]}}));
+      push({unbreakable:true,stack:[{text:'INDICADORES DO PERÍODO',bold:true,fontSize:11,margin:[0,10,0,8]},{table:{widths:Array(n).fill((16*CM)/n-9),body},layout:{...line,hLineColor:()=>'#bbbbbb',vLineColor:()=>'#bbbbbb'}}],margin:[0,0,0,4]})}
+    else if(b.t==='chart')push({unbreakable:true,stack:[{text:[{text:b.label+' - ',bold:true},b.text],fontSize:10,margin:[0,10,0,5]},{image:b.img.url,fit:[16*CM,11*CM],alignment:'center'}]});
     else if(b.t==='sign')push({unbreakable:true,alignment:'center',margin:[0,60,0,0],stack:['_____________________________________________',{text:b.org.secretario,bold:true,fontSize:11},{text:b.org.cargo,fontSize:10},{text:b.org.decreto,fontSize:10}]});
   }
   const bare=doc.blocks.filter(b=>b.t==='cover'||b.t==='titlepage').length,isCover=p=>p<=bare;
@@ -214,6 +235,7 @@ function reportModal(format){
   <div id="all"><p class="sub">Frentes incluídas</p><div class="scroll" style="max-height:220px">${store.fronts.map(f=>`<label style="display:block;padding:2px"><input type="checkbox" class="rsel" value="${esc(f.id)}" ${f.report?.include===false?'':'checked'}> ${esc(f.name)}</label>`).join('')}</div></div>
   <div class="row"><label>Fotos por registro<select id="rn"><option value="2">2 fotos</option><option value="1">1 foto</option><option value="0">Sem fotos</option></select></label>
    <span><input type="checkbox" id="oi"> Folha de rosto e apresentação</span><span><input type="checkbox" id="ot"> Sumário</span><span><input type="checkbox" id="of" checked> Assinatura</span></div>
+  <div class="row"><span><input type="checkbox" id="od" checked> Indicadores e gráficos do painel</span></div>
   ${coverControls()}
   <p class="sub" id="rmsg"></p><progress id="rprog" style="width:100%;display:none"></progress>
   <div class="row"><button class="btn primary" id="rgo">⬇ Gerar relatório</button>${org?'<button class="btn" id="rcfg">✎ Textos e colunas do relatório</button>':''}</div>`);
@@ -230,7 +252,7 @@ function reportModal(format){
   $('#rfr').onchange=()=>{showLink();loadRuas()};showLink();loadRuas();
   $('#rcfg')&&($('#rcfg').onclick=()=>reportConfig($('#rfr').value));
   const readOpts=()=>{const one=$('#rt').value==='one';
-    return {one,ids:one?linked($('#rfr').value):$$('.rsel:checked').map(i=>i.value),from:S.filt.from,to:S.filt.to,photos:+$('#rn').value,ruas:one?$$('.rrua:checked').map(i=>i.value):null,intro:$('#oi').checked,toc:$('#ot').checked,final:$('#of').checked}};
+    return {one,ids:one?linked($('#rfr').value):$$('.rsel:checked').map(i=>i.value),from:S.filt.from,to:S.filt.to,photos:+$('#rn').value,ruas:one?$$('.rrua:checked').map(i=>i.value):null,intro:$('#oi').checked,toc:$('#ot').checked,final:$('#of').checked,dash:$('#od').checked}};
   // no individual, os demais filtros da tela (bairro, rua, busca) também valem para a frente aberta e as ligadas a ela
   const screenRows=(f,rows,o)=>{if(!o.one||!o.ids.includes(cur.id))return rows;if(f===cur)return filtered();
     return rows.filter(r=>Object.entries(S.filt.v).every(([c,set])=>!set.length||!colOf(f,c)||set.includes(r[c]||'(vazio)')))};
@@ -277,17 +299,19 @@ function reportModal(format){
 /* ---------- edição dos textos (administrador) ---------- */
 async function reportConfig(id){
   const f=store.fronts.find(x=>x.id===id);modal('<h2>Carregando…</h2>');let rows;try{rows=await frontData(f)}catch(e){return modal(`<p class="down">${esc(e.message)}</p>`)}
-  const c=repCfg(f,rows),org=getOrg();
+  const c=repCfg(f,rows),org=getOrg();f.pages||=defaultPages(f);const panels=dashChosen(f);
   const inp=(k,l,v)=>`<div class="row"><label>${l}<input data-k="${k}" value="${esc(v)}"></label></div>`,area=(k,l,v,n=3)=>`<div class="row"><label>${l}<textarea data-k="${k}" rows="${n}">${esc(v)}</textarea></label></div>`;
   const col=(k,l)=>`<label>${l}<select data-k="${k}"><option value="">(nenhuma)</option>${f.cols.filter(x=>!['photo','file','ignore'].includes(x.type)).map(x=>`<option ${x.name===c[k]?'selected':''}>${esc(x.name)}</option>`).join('')}</select></label>`;
   modal(`<h2>Relatório — ${esc(f.name)}</h2><div id="cf">${inp('title','Título da seção',c.title)}${inp('team','Equipe',c.team)}${inp('order','Ordem no relatório geral (número)',c.order)}
   <div class="row">${col('bairro','Coluna do bairro / zona')}${col('rua','Coluna da rua / ramal')}${col('activity','Coluna da atividade')}</div>
   <p class="sub">Colunas somadas nas tabelas</p><div class="row">${colsOf(f,'number').map(x=>`<span><input type="checkbox" class="cq" value="${esc(x.name)}" ${c.quantities.includes(x.name)?'checked':''}> ${esc(x.name)}</span>`).join('')}</div>
   ${area('apresentacao','Apresentação',c.apresentacao)}${area('descricao','Descrição das atividades',c.descricao,4)}${area('objetivo','Objetivo das ações',c.objetivo)}
+ <p class="sub">Indicadores e gráficos que entram no relatório (até 8 cards e 4 gráficos)</p><div class="scroll" style="max-height:200px">${panels.map((x,i)=>`<label style="display:block;padding:2px"><input type="checkbox" class="cw" value="${i}" ${x.on?'checked':''}> ${x.w.type==='kpi'?'Card':'Gráfico'}: ${esc(x.w.title)} <span class="sub">(${esc(x.page)})</span></label>`).join('')}</div>
   <p><input type="checkbox" id="ci" ${c.include?'checked':''}> Marcar no relatório geral</p></div>
   <details><summary class="btn">Dados gerais (todas as frentes)</summary><div id="og">${inp('secretario','Secretário',org.secretario)}${inp('cargo','Cargo',org.cargo)}${inp('decreto','Decreto',org.decreto)}${area('equipe','Equipe da folha de rosto (um nome por linha)',org.equipe,6)}${area('apresentacao','Apresentação geral ({intervalo} = período)',org.apresentacao,8)}${area('conclusao','Conclusão',org.conclusao,5)}</div></details>
   <div class="row"><button class="btn primary" id="cs">Salvar</button></div>`);
   $('#cs').onclick=()=>{const read=s=>Object.fromEntries($$(s+' [data-k]').map(e=>[e.dataset.k,e.value]));
     f.report={...read('#cf'),quantities:$$('.cq:checked').map(i=>i.value),include:$('#ci').checked};f.report.order=+f.report.order||12;
+    $$('.cw').forEach(i=>{const w=panels[i.value].w;if(i.checked!==panels[i.value].on||w.rep!==undefined)w.rep=i.checked});
     const g=read('#og');store.fronts.forEach(x=>x.org=g);save();toast('Textos do relatório salvos');reportModal()};
 }
